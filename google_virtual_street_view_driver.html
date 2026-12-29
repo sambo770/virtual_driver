@@ -1,0 +1,1418 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <!-- Released into the Public Domain -- do with this code as you wish. -->
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>StreetDrive — Virtual Street View Explorer</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      width: 100%;
+      overflow: hidden;
+      font-family: 'Inter', sans-serif;
+      background-color: #090d16;
+      color: #f1f5f9;
+    }
+    .font-mono-tech { font-family: 'JetBrains Mono', monospace; }
+    .glass {
+      background: rgba(15, 23, 42, 0.72);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(148, 163, 184, 0.16);
+    }
+    .glass-strong {
+      background: rgba(10, 15, 28, 0.88);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+    }
+    /* Smooth compass rotation */
+    #compass-ring {
+      transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+      transform-origin: center center;
+    }
+    /* Mini-map semi-transparent by default, opaque on hover */
+    #mini-map-container {
+      opacity: 0.48;
+      transition: opacity 0.25s ease, transform 0.25s ease, box-shadow 0.25s ease;
+    }
+    #mini-map-container:hover {
+      opacity: 1;
+      transform: scale(1.03);
+      box-shadow: 0 20px 35px -10px rgba(0, 0, 0, 0.75);
+    }
+    /* Subtle pulsing dot for live status */
+    @keyframes pulse-dot {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.85); }
+    }
+    .animate-pulse-dot { animation: pulse-dot 1.8s ease-in-out infinite; }
+    /* Demo Globe CSS effect */
+    .globe-bg {
+      background:
+        radial-gradient(circle at 30% 30%, rgba(56, 189, 248, 0.18), transparent 45%),
+        radial-gradient(circle at 70% 70%, rgba(16, 185, 129, 0.12), transparent 50%),
+        linear-gradient(135deg, #060b14 0%, #0f172a 55%, #071324 100%);
+    }
+    .control-btn {
+      transition: all 0.15s ease;
+    }
+    .control-btn:active {
+      transform: scale(0.95);
+    }
+    /* Hide Google Maps watermark clutter minimally while respecting terms */
+    .gm-style-cc { opacity: 0.6; }
+  </style>
+</head>
+<body class="relative h-screen w-screen flex flex-col bg-slate-950 text-slate-100 select-none">
+
+  <!-- ==================== API KEY / LAUNCH MODAL ==================== -->
+  <div id="setup-modal" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md">
+    <div class="glass-strong w-full max-w-lg rounded-2xl p-6 sm:p-8 shadow-2xl border border-slate-700/60">
+      <div class="flex items-center gap-3 mb-4">
+        <div class="w-11 h-11 rounded-xl bg-sky-500/20 border border-sky-400/30 flex items-center justify-center text-sky-400">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 2a10 10 0 100 20 10 10 0 000-20zm0 0v20M2 12h20M4.93 4.93a15 15 0 0114.14 0M4.93 19.07a15 15 0 0014.14 0"/>
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-xl font-bold tracking-tight text-white">StreetDrive</h1>
+          <p class="text-xs text-slate-400">Autonomous Virtual Street View Cockpit</p>
+        </div>
+      </div>
+
+      <p class="text-sm text-slate-300 leading-relaxed mb-4">
+        Google Maps JavaScript API requires an API key even when signed into Google. Paste your key below to drive real Street View panoramas (saved locally in your browser), or launch the interactive Demo Mode immediately.
+      </p>
+
+      <div class="space-y-3 mb-5">
+        <label class="block text-xs font-medium uppercase tracking-wider text-slate-400">
+          Google Maps JavaScript API Key
+        </label>
+        <input
+          id="api-key-input"
+          type="password"
+          placeholder="AIzaSy..."
+          class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900/90 border border-slate-700 focus:border-sky-500 focus:ring-2 focus:ring-sky-500/25 outline-none text-sm font-mono-tech text-slate-100 placeholder-slate-500"
+        />
+        <div id="api-key-error" class="hidden text-xs text-rose-400 bg-rose-500/10 border border-rose-500/20 rounded-lg px-3 py-2"></div>
+      </div>
+
+      <div class="flex flex-col sm:flex-row gap-3">
+        <button
+          id="btn-save-key"
+          class="flex-1 py-2.5 px-4 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold text-sm shadow-lg shadow-sky-500/20 control-btn cursor-pointer"
+        >
+          Launch with Google Maps
+        </button>
+        <button
+          id="btn-demo-mode"
+          class="flex-1 py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600/60 text-slate-100 font-medium text-sm control-btn cursor-pointer"
+        >
+          Try Simulated Demo Mode
+        </button>
+      </div>
+
+      <p class="mt-4 text-[11px] text-slate-500 text-center">
+        Tip: Enable <span class="text-slate-400">Maps JavaScript API</span> and <span class="text-slate-400">Street View</span> on your Google Cloud key.
+      </p>
+    </div>
+  </div>
+
+  <!-- ==================== TOAST NOTIFICATION ==================== -->
+  <div id="toast" class="fixed top-5 left-1/2 -translate-x-1/2 z-50 pointer-events-none opacity-0 transition-all duration-300 glass-strong px-4 py-2 rounded-full text-xs font-medium text-slate-100 shadow-xl flex items-center gap-2">
+    <span class="w-2 h-2 rounded-full bg-sky-400"></span>
+    <span id="toast-text">Ready</span>
+  </div>
+
+  <!-- ==================== STARTING VIEW: GLOBE / MAP PICKER ==================== -->
+  <section id="picker-view" class="relative flex-1 flex flex-col w-full h-full globe-bg overflow-hidden">
+    <!-- Top Bar -->
+    <header class="z-20 flex flex-wrap items-center justify-between gap-3 px-4 sm:px-6 py-3 glass border-b border-slate-800/70">
+      <div class="flex items-center gap-2.5">
+        <div class="w-8 h-8 rounded-lg bg-sky-500/20 border border-sky-400/30 flex items-center justify-center text-sky-400">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 2a10 10 0 100 20 10 10 0 000-20zm0 0v20M2 12h20"/>
+          </svg>
+        </div>
+        <div>
+          <div class="text-sm font-bold tracking-tight text-white leading-none">StreetDrive</div>
+          <div id="mode-badge" class="text-[11px] text-sky-400 font-medium mt-0.5">Select Starting Point</div>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <button id="btn-change-key" class="px-3 py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 border border-slate-700 text-xs text-slate-300 control-btn cursor-pointer">
+          API Key / Mode
+        </button>
+      </div>
+    </header>
+
+    <!-- Map / Globe Container -->
+    <div class="relative flex-1 w-full overflow-hidden">
+      <!-- Real Google Map Picker -->
+      <div id="map-picker" class="w-full h-full hidden"></div>
+
+      <!-- Demo Mode Interactive Coordinate Canvas -->
+      <canvas id="demo-globe-canvas" class="w-full h-full block cursor-crosshair"></canvas>
+
+      <!-- Tilt / Zoom controls overlay (for Google Maps Satellite mode) -->
+      <div id="map-tilt-controls" class="hidden absolute top-4 right-4 z-10 flex flex-col gap-2">
+        <button id="btn-tilt-toggle" class="glass px-3 py-2 rounded-xl text-xs font-medium text-slate-200 hover:bg-slate-800/90 control-btn cursor-pointer">
+          Tilt: 45°
+        </button>
+        <button id="btn-rotate-map" class="glass px-3 py-2 rounded-xl text-xs font-medium text-slate-200 hover:bg-slate-800/90 control-btn cursor-pointer">
+          Rotate 45°
+        </button>
+      </div>
+
+      <!-- Floating Coordinate & Launch Panel -->
+      <div class="absolute bottom-5 left-1/2 -translate-x-1/2 z-20 w-[94%] max-w-2xl glass-strong rounded-2xl p-4 sm:p-5 shadow-2xl">
+        <!-- Quick-Pick Presets -->
+        <div class="flex flex-wrap items-center gap-1.5 mb-3">
+          <span class="text-[11px] uppercase tracking-wider text-slate-400 mr-1 font-medium">Presets:</span>
+          <button data-lat="43.6532" data-lng="-79.3832" data-city="Toronto" class="preset-btn px-2.5 py-1 rounded-lg bg-slate-800/90 hover:bg-sky-500/20 hover:text-sky-300 border border-slate-700/80 text-xs transition cursor-pointer">Toronto</button>
+          <button data-lat="35.6595" data-lng="139.7004" data-city="Tokyo" class="preset-btn px-2.5 py-1 rounded-lg bg-slate-800/90 hover:bg-sky-500/20 hover:text-sky-300 border border-slate-700/80 text-xs transition cursor-pointer">Tokyo</button>
+          <button data-lat="48.8698" data-lng="2.3075" data-city="Paris" class="preset-btn px-2.5 py-1 rounded-lg bg-slate-800/90 hover:bg-sky-500/20 hover:text-sky-300 border border-slate-700/80 text-xs transition cursor-pointer">Paris</button>
+          <button data-lat="40.7580" data-lng="-73.9855" data-city="New York" class="preset-btn px-2.5 py-1 rounded-lg bg-slate-800/90 hover:bg-sky-500/20 hover:text-sky-300 border border-slate-700/80 text-xs transition cursor-pointer">New York</button>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+          <div class="sm:col-span-4">
+            <label class="block text-[11px] text-slate-400 mb-1 uppercase tracking-wider">Latitude</label>
+            <input id="input-lat" type="number" step="0.0001" value="43.6532" class="w-full px-3 py-2 rounded-xl bg-slate-900/90 border border-slate-700 focus:border-sky-500 outline-none text-sm font-mono-tech text-white" />
+          </div>
+          <div class="sm:col-span-4">
+            <label class="block text-[11px] text-slate-400 mb-1 uppercase tracking-wider">Longitude</label>
+            <input id="input-lng" type="number" step="0.0001" value="-79.3832" class="w-full px-3 py-2 rounded-xl bg-slate-900/90 border border-slate-700 focus:border-sky-500 outline-none text-sm font-mono-tech text-white" />
+          </div>
+          <div class="sm:col-span-4">
+            <button id="btn-start-driving" class="w-full py-2.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm shadow-lg shadow-emerald-500/25 flex items-center justify-center gap-2 control-btn cursor-pointer">
+              <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+              Start Driving
+            </button>
+          </div>
+        </div>
+        <p class="mt-2.5 text-[11px] text-slate-400 text-center">
+          Click anywhere on the map/globe or choose a preset city, then hit <span class="text-emerald-400 font-medium">Start Driving</span>.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== DRIVING VIEW: STREET VIEW + HUD ==================== -->
+  <section id="drive-view" class="hidden relative flex-1 flex-col w-full h-full overflow-hidden bg-black">
+    <!-- Main Street View Viewport -->
+    <div class="relative flex-1 w-full overflow-hidden">
+      <!-- Google Street View Panorama Container -->
+      <div id="street-view-pano" class="w-full h-full hidden"></div>
+
+      <!-- Simulated Demo Mode First-Person Road Canvas -->
+      <canvas id="demo-drive-canvas" class="w-full h-full block"></canvas>
+
+      <!-- Always-Visible Rotating Compass HUD (Top-Right) -->
+      <div class="absolute top-4 right-4 z-30 glass rounded-2xl p-2.5 flex flex-col items-center shadow-xl">
+        <svg id="compass-svg" width="82" height="82" viewBox="0 0 100 100">
+          <!-- Outer bezel -->
+          <circle cx="50" cy="50" r="46" fill="rgba(15,23,42,0.85)" stroke="rgba(148,163,184,0.3)" stroke-width="2" />
+          <!-- Rotating cardinal ring -->
+          <g id="compass-ring">
+            <!-- Tick marks -->
+            <line x1="50" y1="8" x2="50" y2="15" stroke="#f43f5e" stroke-width="2.5" stroke-linecap="round"/>
+            <line x1="50" y1="85" x2="50" y2="92" stroke="#64748b" stroke-width="2" stroke-linecap="round"/>
+            <line x1="8" y1="50" x2="15" y2="50" stroke="#64748b" stroke-width="2" stroke-linecap="round"/>
+            <line x1="85" y1="50" x2="92" y2="50" stroke="#64748b" stroke-width="2" stroke-linecap="round"/>
+            <!-- Labels -->
+            <text x="50" y="27" text-anchor="middle" fill="#fb7185" font-size="12" font-weight="700">N</text>
+            <text x="76" y="54" text-anchor="middle" fill="#cbd5e1" font-size="11" font-weight="600">E</text>
+            <text x="50" y="81" text-anchor="middle" fill="#cbd5e1" font-size="11" font-weight="600">S</text>
+            <text x="24" y="54" text-anchor="middle" fill="#cbd5e1" font-size="11" font-weight="600">W</text>
+          </g>
+          <!-- Fixed center heading pointer -->
+          <polygon points="50,35 45,51 50,47 55,51" fill="#38bdf8" />
+          <circle cx="50" cy="50" r="3" fill="#e2e8f0" />
+        </svg>
+        <div id="compass-heading-text" class="font-mono-tech text-xs font-semibold text-sky-300 mt-1">000° N</div>
+      </div>
+
+      <!-- Queued Turn & Road Ahead HUD (Top-Left) -->
+      <div class="absolute top-4 left-4 z-30 flex flex-col gap-2 max-w-[260px]">
+        <div id="queue-badge" class="glass rounded-xl px-3.5 py-2 flex items-center gap-2.5 shadow-lg">
+          <span id="queue-icon" class="text-lg leading-none">↑</span>
+          <div>
+            <div class="text-[10px] uppercase tracking-wider text-slate-400">Next Intersection</div>
+            <div id="queue-text" class="text-xs font-semibold text-emerald-300">Continue Straight</div>
+          </div>
+        </div>
+
+        <div id="intersection-alert" class="hidden glass rounded-xl px-3.5 py-2 border border-amber-400/40 bg-amber-500/15 shadow-lg">
+          <div class="text-[11px] font-semibold text-amber-300 flex items-center gap-1.5">
+            <span>⚠️</span>
+            <span id="intersection-alert-text">Intersection Ahead</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Small Semi-Transparent Mini-Map (Bottom-Right, opaque on hover) -->
+      <div
+        id="mini-map-container"
+        class="hidden sm:block absolute bottom-4 right-4 z-30 w-52 h-36 rounded-xl overflow-hidden border border-slate-400/30 shadow-xl bg-slate-900"
+      >
+        <div id="google-mini-map" class="w-full h-full hidden"></div>
+        <canvas id="demo-mini-map" class="w-full h-full block"></canvas>
+      </div>
+
+      <!-- On-Screen Driving Controls (Bottom-Center above status bar) -->
+      <div class="absolute bottom-4 left-1/2 -translate-x-1/2 z-30 glass-strong rounded-2xl p-2 flex items-center gap-1.5 shadow-2xl">
+        <button id="btn-ctrl-left" title="Queue Left Turn (←)" class="control-btn p-2.5 sm:px-3 rounded-xl bg-slate-800/80 hover:bg-sky-500/25 hover:text-sky-300 border border-slate-700/70 text-xs font-medium flex items-center gap-1 cursor-pointer">
+          <span>←</span><span class="hidden sm:inline">Left</span>
+        </button>
+        <button id="btn-ctrl-up" title="Go Straight / Cancel Turn (↑)" class="control-btn p-2.5 sm:px-3 rounded-xl bg-slate-800/80 hover:bg-emerald-500/25 hover:text-emerald-300 border border-slate-700/70 text-xs font-medium flex items-center gap-1 cursor-pointer">
+          <span>↑</span><span class="hidden sm:inline">Straight</span>
+        </button>
+        <button id="btn-ctrl-down" title="Reverse Direction (↓)" class="control-btn p-2.5 sm:px-3 rounded-xl bg-slate-800/80 hover:bg-rose-500/25 hover:text-rose-300 border border-slate-700/70 text-xs font-medium flex items-center gap-1 cursor-pointer">
+          <span>↓</span><span class="hidden sm:inline">Reverse</span>
+        </button>
+        <button id="btn-ctrl-right" title="Queue Right Turn (→)" class="control-btn p-2.5 sm:px-3 rounded-xl bg-slate-800/80 hover:bg-sky-500/25 hover:text-sky-300 border border-slate-700/70 text-xs font-medium flex items-center gap-1 cursor-pointer">
+          <span class="hidden sm:inline">Right</span><span>→</span>
+        </button>
+
+        <div class="w-px h-6 bg-slate-700/80 mx-1"></div>
+
+        <!-- Pause / Speed Selector -->
+        <button id="btn-pause" title="Pause / Resume (Space)" class="control-btn px-3 py-2 rounded-xl bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/40 text-sky-300 text-xs font-semibold cursor-pointer">
+          Pause
+        </button>
+        <select id="speed-select" class="bg-slate-900 border border-slate-700 rounded-xl px-2 py-2 text-xs text-slate-200 outline-none cursor-pointer">
+          <option value="3200">Slow</option>
+          <option value="1800" selected>Normal</option>
+          <option value="950">Fast</option>
+        </select>
+      </div>
+    </div>
+
+    <!-- Bottom Street Name & Telemetry Status Bar -->
+    <footer class="z-30 glass-strong border-t border-slate-800 px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3 min-w-0">
+        <span id="live-dot" class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse-dot shrink-0"></span>
+        <div class="min-w-0">
+          <div class="text-[10px] uppercase tracking-wider text-slate-400">Current Street</div>
+          <div id="street-name-display" class="text-sm sm:text-base font-semibold text-white truncate max-w-[200px] sm:max-w-[280px]">
+            Locating street...
+          </div>
+        </div>
+        <!-- Always-visible approaching intersection indicator -->
+        <div id="approaching-display" class="pl-3 border-l border-slate-700/80 min-w-0">
+          <div class="text-[10px] uppercase tracking-wider text-amber-400/90">Next Intersection</div>
+          <div id="approaching-street-text" class="text-xs sm:text-sm font-semibold text-amber-300 truncate max-w-[200px] sm:max-w-[280px]">
+            approaching: —
+          </div>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-4 text-xs">
+        <div class="hidden md:block text-right">
+          <div class="text-[10px] uppercase tracking-wider text-slate-400">Coordinates</div>
+          <div id="coords-display" class="font-mono-tech text-slate-300">0.0000, 0.0000</div>
+        </div>
+        <div class="text-right">
+          <div class="text-[10px] uppercase tracking-wider text-slate-400">Status</div>
+          <div id="drive-status-text" class="font-medium text-emerald-400">Driving</div>
+        </div>
+        <button id="btn-back-to-map" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600/60 text-xs font-medium text-slate-100 control-btn cursor-pointer">
+          Change Location
+        </button>
+      </div>
+    </footer>
+  </section>
+
+  <!-- ==================== APPLICATION SCRIPT ==================== -->
+  <script>
+    (function () {
+      'use strict';
+
+      // -------------------- State Management --------------------
+      const STORAGE_KEY = 'streetdrive_gmaps_api_key';
+      const STRAIGHT_AUTO_TURN_LIMIT = 200;
+      let lookAheadToken = 0;
+
+      const state = {
+        mode: 'demo', // 'google' | 'demo'
+        apiKey: localStorage.getItem(STORAGE_KEY),
+        googleLoaded: false,
+        map: null,
+        mapMarker: null,
+        miniMap: null,
+        miniMapMarker: null,
+        mapTilt: 45,
+        mapHeading: 0,
+        pano: null,
+        svService: null,
+        geocoder: null,
+        isDriving: false,
+        isPaused: false,
+        driveTimer: null,
+        speedMs: 1800,
+        currentHeading: 0,
+        currentLat: 43.6532,
+        currentLng: -79.3832,
+        currentCity: 'Toronto',
+        queuedTurn: null, // null | 'left' | 'right' | 'straight'
+        lastStreetName: '',
+        lastIntersectingText: '—',
+        straightSteps: 0,
+        // Demo grid state
+        demo: {
+          gx: 0,
+          gy: 0,
+          dir: 0, // 0=N, 1=E, 2=S, 3=W
+          progress: 0,
+          animFrame: null,
+          lastTime: 0,
+          roadsEW: ['King St W', 'Queen St W', 'Dundas St W', 'Bloor St W', 'College St', 'Front St W'],
+          roadsNS: ['Yonge St', 'Bay St', 'University Ave', 'Spadina Ave', 'Bathurst St', 'Jarvis St']
+        }
+      };
+
+      // -------------------- DOM Elements --------------------
+      const el = {
+        setupModal: document.getElementById('setup-modal'),
+        apiKeyInput: document.getElementById('api-key-input'),
+        apiKeyError: document.getElementById('api-key-error'),
+        btnSaveKey: document.getElementById('btn-save-key'),
+        btnDemoMode: document.getElementById('btn-demo-mode'),
+        btnChangeKey: document.getElementById('btn-change-key'),
+        pickerView: document.getElementById('picker-view'),
+        driveView: document.getElementById('drive-view'),
+        modeBadge: document.getElementById('mode-badge'),
+        mapPicker: document.getElementById('map-picker'),
+        demoGlobeCanvas: document.getElementById('demo-globe-canvas'),
+        mapTiltControls: document.getElementById('map-tilt-controls'),
+        btnTiltToggle: document.getElementById('btn-tilt-toggle'),
+        btnRotateMap: document.getElementById('btn-rotate-map'),
+        inputLat: document.getElementById('input-lat'),
+        inputLng: document.getElementById('input-lng'),
+        btnStartDriving: document.getElementById('btn-start-driving'),
+        streetViewPano: document.getElementById('street-view-pano'),
+        demoDriveCanvas: document.getElementById('demo-drive-canvas'),
+        googleMiniMap: document.getElementById('google-mini-map'),
+        demoMiniMap: document.getElementById('demo-mini-map'),
+        compassRing: document.getElementById('compass-ring'),
+        compassHeadingText: document.getElementById('compass-heading-text'),
+        queueIcon: document.getElementById('queue-icon'),
+        queueText: document.getElementById('queue-text'),
+        queueBadge: document.getElementById('queue-badge'),
+        intersectionAlert: document.getElementById('intersection-alert'),
+        intersectionAlertText: document.getElementById('intersection-alert-text'),
+        streetNameDisplay: document.getElementById('street-name-display'),
+        approachingDisplay: document.getElementById('approaching-display'),
+        approachingStreetText: document.getElementById('approaching-street-text'),
+        coordsDisplay: document.getElementById('coords-display'),
+        driveStatusText: document.getElementById('drive-status-text'),
+        liveDot: document.getElementById('live-dot'),
+        btnCtrlLeft: document.getElementById('btn-ctrl-left'),
+        btnCtrlUp: document.getElementById('btn-ctrl-up'),
+        btnCtrlDown: document.getElementById('btn-ctrl-down'),
+        btnCtrlRight: document.getElementById('btn-ctrl-right'),
+        btnPause: document.getElementById('btn-pause'),
+        speedSelect: document.getElementById('speed-select'),
+        btnBackToMap: document.getElementById('btn-back-to-map'),
+        toast: document.getElementById('toast'),
+        toastText: document.getElementById('toast-text')
+      };
+
+      // -------------------- Helpers --------------------
+      function showToast(msg) {
+        el.toastText.textContent = msg;
+        el.toast.classList.remove('opacity-0');
+        el.toast.classList.add('opacity-100');
+        clearTimeout(showToast._t);
+        showToast._t = setTimeout(() => {
+          el.toast.classList.remove('opacity-100');
+          el.toast.classList.add('opacity-0');
+        }, 2200);
+      }
+
+      function cleanStreetName(desc) {
+        return desc ? desc.split(',')[0].trim() : '';
+      }
+
+      function normalizeAngle(deg) {
+        return ((deg % 360) + 360) % 360;
+      }
+
+      // Shortest signed angle difference from a to b in [-180, 180]
+      function angleDiff(from, to) {
+        let d = normalizeAngle(to) - normalizeAngle(from);
+        if (d > 180) d -= 360;
+        if (d < -180) d += 360;
+        return d;
+      }
+
+      function cardinalLabel(deg) {
+        const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+        return dirs[Math.round(normalizeAngle(deg) / 45) % 8];
+      }
+
+      function updateCompass(heading) {
+        const h = normalizeAngle(heading);
+        state.currentHeading = h;
+        // Rotate ring opposite to heading so North stays accurate relative to vehicle nose
+        el.compassRing.style.transform = `rotate(${-h}deg)`;
+        el.compassHeadingText.textContent = `${String(Math.round(h)).padStart(3, '0')}° ${cardinalLabel(h)}`;
+        if (state.miniMapMarker && window.google && window.google.maps) {
+          const icon = state.miniMapMarker.getIcon();
+          if (icon && typeof icon === 'object') {
+            icon.rotation = h;
+            state.miniMapMarker.setIcon(icon);
+          }
+        }
+      }
+
+      function updateCoordsHUD(lat, lng) {
+        state.currentLat = lat;
+        state.currentLng = lng;
+        el.coordsDisplay.textContent = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+        if (state.miniMap && window.google && window.google.maps) {
+          const pos = { lat, lng };
+          state.miniMap.panTo(pos);
+          if (state.miniMapMarker) state.miniMapMarker.setPosition(pos);
+        }
+      }
+
+      function updateApproachingHUD(text) {
+        const clean = text && text.trim() ? text.trim() : '—';
+        state.lastIntersectingText = clean;
+        el.approachingStreetText.textContent = `approaching: ${clean}`;
+      }
+
+      function checkAutoTurn() {
+        state.straightSteps += 1;
+        if (state.straightSteps >= STRAIGHT_AUTO_TURN_LIMIT && !state.queuedTurn) {
+          const randomTurn = Math.random() < 0.5 ? 'left' : 'right';
+          state.queuedTurn = randomTurn;
+          state.straightSteps = 0;
+          updateQueueHUD();
+          showToast(`Auto-turn queued after ${STRAIGHT_AUTO_TURN_LIMIT} straight steps: ${randomTurn === 'left' ? 'Left' : 'Right'}`);
+        }
+      }
+
+      function updateQueueHUD() {
+        const t = state.queuedTurn;
+        if (t === 'left') {
+          el.queueIcon.textContent = '↰';
+          el.queueText.textContent = 'Queued: Turn Left';
+          el.queueText.className = 'text-xs font-semibold text-sky-300';
+        } else if (t === 'right') {
+          el.queueIcon.textContent = '↱';
+          el.queueText.textContent = 'Queued: Turn Right';
+          el.queueText.className = 'text-xs font-semibold text-sky-300';
+        } else {
+          el.queueIcon.textContent = '↑';
+          el.queueText.textContent = 'Continue Straight';
+          el.queueText.className = 'text-xs font-semibold text-emerald-300';
+        }
+      }
+
+      function setDriveStatus(paused) {
+        state.isPaused = paused;
+        el.btnPause.textContent = paused ? 'Resume' : 'Pause';
+        el.driveStatusText.textContent = paused ? 'Paused' : 'Driving';
+        el.driveStatusText.className = paused ? 'font-medium text-amber-400' : 'font-medium text-emerald-400';
+        el.liveDot.className = paused
+          ? 'w-2.5 h-2.5 rounded-full bg-amber-400 shrink-0'
+          : 'w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse-dot shrink-0';
+      }
+
+      // -------------------- Google Maps Loader --------------------
+      function loadGoogleMapsScript(key) {
+        return new Promise((resolve, reject) => {
+          if (state.googleLoaded && window.google && window.google.maps) {
+            resolve();
+            return;
+          }
+          const existing = document.getElementById('gmaps-script');
+          if (existing) existing.remove();
+
+          window.gm_authFailure = () => {
+            reject(new Error('Google Maps API authentication failed. Please check your API key and enabled APIs.'));
+          };
+
+          const script = document.createElement('script');
+          script.id = 'gmaps-script';
+          script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(key)}&libraries=geometry`;
+          script.async = true;
+          script.defer = true;
+          script.onload = () => {
+            state.googleLoaded = true;
+            resolve();
+          };
+          script.onerror = () => reject(new Error('Failed to load Google Maps JavaScript API script.'));
+          document.head.appendChild(script);
+        });
+      }
+
+      function initGoogleMapPicker() {
+        el.mapPicker.classList.remove('hidden');
+        el.demoGlobeCanvas.classList.add('hidden');
+        el.mapTiltControls.classList.remove('hidden');
+        el.modeBadge.textContent = 'Google Maps Live Mode';
+
+        const center = { lat: parseFloat(el.inputLat.value) || 43.6532, lng: parseFloat(el.inputLng.value) || -79.3832 };
+        state.map = new google.maps.Map(el.mapPicker, {
+          center,
+          zoom: 3,
+          mapTypeId: 'hybrid',
+          tilt: state.mapTilt,
+          heading: state.mapHeading,
+          disableDefaultUI: false,
+          streetViewControl: false,
+          mapTypeControl: true
+        });
+
+        state.svService = new google.maps.StreetViewService();
+        state.geocoder = new google.maps.Geocoder();
+
+        state.mapMarker = new google.maps.Marker({
+          position: center,
+          map: state.map,
+          title: 'Starting Point'
+        });
+
+        state.map.addListener('click', (e) => {
+          const lat = e.latLng.lat();
+          const lng = e.latLng.lng();
+          el.inputLat.value = lat.toFixed(4);
+          el.inputLng.value = lng.toFixed(4);
+          state.mapMarker.setPosition(e.latLng);
+          showToast(`Selected ${lat.toFixed(3)}, ${lng.toFixed(3)}`);
+        });
+      }
+
+      function initGoogleMiniMap(lat, lng, heading) {
+        el.googleMiniMap.classList.remove('hidden');
+        el.demoMiniMap.classList.add('hidden');
+
+        const center = { lat, lng };
+        if (!state.miniMap) {
+          state.miniMap = new google.maps.Map(el.googleMiniMap, {
+            center,
+            zoom: 16,
+            disableDefaultUI: true,
+            gestureHandling: 'cooperative',
+            mapTypeId: 'roadmap'
+          });
+          state.miniMapMarker = new google.maps.Marker({
+            position: center,
+            map: state.miniMap,
+            icon: {
+              path: google.maps.SymbolPath.FORWARD_CLOSED_ARROW,
+              scale: 5,
+              fillColor: '#38bdf8',
+              fillOpacity: 1,
+              strokeColor: '#0f172a',
+              strokeWeight: 1.5,
+              rotation: heading || 0
+            }
+          });
+        } else {
+          state.miniMap.setCenter(center);
+          state.miniMapMarker.setPosition(center);
+        }
+      }
+
+      // -------------------- Demo Mode Globe Canvas --------------------
+      function drawDemoGlobe() {
+        const canvas = el.demoGlobeCanvas;
+        const rect = canvas.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+        const dpr = window.devicePixelRatio || 1;
+        canvas.width = rect.width * dpr;
+        canvas.height = rect.height * dpr;
+        const ctx = canvas.getContext('2d');
+        ctx.scale(dpr, dpr);
+
+        const w = rect.width;
+        const h = rect.height;
+        const cx = w / 2;
+        const cy = h / 2 - 20;
+        const r = Math.min(w, h) * 0.34;
+
+        ctx.clearRect(0, 0, w, h);
+
+        // Starfield backdrop
+        ctx.fillStyle = 'rgba(226, 232, 240, 0.25)';
+        for (let i = 0; i < 65; i++) {
+          const sx = ((i * 197.3) % w);
+          const sy = ((i * 313.7) % h);
+          const sr = (i % 3 === 0) ? 1.5 : 0.9;
+          ctx.beginPath();
+          ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Globe glow
+        const glow = ctx.createRadialGradient(cx, cy, r * 0.7, cx, cy, r * 1.25);
+        glow.addColorStop(0, 'rgba(56, 189, 248, 0.22)');
+        glow.addColorStop(1, 'rgba(56, 189, 248, 0)');
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(cx, cy, r * 1.25, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Globe sphere
+        const sphere = ctx.createRadialGradient(cx - r * 0.3, cy - r * 0.3, r * 0.1, cx, cy, r);
+        sphere.addColorStop(0, '#1e3a5f');
+        sphere.addColorStop(0.65, '#0f2342');
+        sphere.addColorStop(1, '#071120');
+        ctx.fillStyle = sphere;
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        // Latitude / Longitude graticule lines
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
+        ctx.lineWidth = 1;
+        for (let lat = -60; lat <= 60; lat += 30) {
+          const y = cy - (lat / 90) * r;
+          const xr = Math.sqrt(Math.max(0, r * r - (y - cy) * (y - cy)));
+          ctx.beginPath();
+          ctx.moveTo(cx - xr, y);
+          ctx.lineTo(cx + xr, y);
+          ctx.stroke();
+        }
+        for (let lng = -120; lng <= 120; lng += 40) {
+          ctx.beginPath();
+          ctx.ellipse(cx, cy, Math.abs(Math.sin((lng * Math.PI) / 180)) * r, r, 0, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+
+        // City pins
+        const cities = [
+          { name: 'Toronto', lat: 43.65, lng: -79.38 },
+          { name: 'New York', lat: 40.75, lng: -73.98 },
+          { name: 'Paris', lat: 48.87, lng: 2.31 },
+          { name: 'Tokyo', lat: 35.66, lng: 139.70 }
+        ];
+        cities.forEach((c) => {
+          const px = cx + (c.lng / 180) * (r * 0.92);
+          const py = cy - (c.lat / 90) * (r * 0.85);
+          ctx.fillStyle = '#38bdf8';
+          ctx.beginPath();
+          ctx.arc(px, py, 4, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#e2e8f0';
+          ctx.font = '600 11px Inter, sans-serif';
+          ctx.fillText(c.name, px + 7, py + 4);
+        });
+
+        // Selected coordinate marker
+        const selLat = parseFloat(el.inputLat.value) || 0;
+        const selLng = parseFloat(el.inputLng.value) || 0;
+        const mx = cx + (selLng / 180) * (r * 0.92);
+        const my = cy - (selLat / 90) * (r * 0.85);
+        ctx.strokeStyle = '#34d399';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(mx, my, 9, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = '#34d399';
+        ctx.beginPath();
+        ctx.arc(mx, my, 4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Click on demo globe to pick coordinates
+      el.demoGlobeCanvas.addEventListener('click', (e) => {
+        const rect = el.demoGlobeCanvas.getBoundingClientRect();
+        const cx = rect.width / 2;
+        const cy = rect.height / 2 - 20;
+        const r = Math.min(rect.width, rect.height) * 0.34;
+        const x = e.clientX - rect.left;
+        const y = e.clientY - rect.top;
+        const lng = Math.max(-180, Math.min(180, ((x - cx) / (r * 0.92)) * 180));
+        const lat = Math.max(-85, Math.min(85, -((y - cy) / (r * 0.85)) * 90));
+        el.inputLat.value = lat.toFixed(4);
+        el.inputLng.value = lng.toFixed(4);
+        drawDemoGlobe();
+        showToast(`Selected ${lat.toFixed(2)}, ${lng.toFixed(2)}`);
+      });
+
+      // -------------------- Street View Autonomous Engine (Google Maps) --------------------
+      function classifyLinks(links, currentHeading) {
+        let straight = null;
+        let left = null;
+        let right = null;
+        let rear = null;
+        let minStraightDiff = 999;
+        let minRearDiff = 999;
+
+        for (const link of links) {
+          const diff = angleDiff(currentHeading, link.heading);
+          const abs = Math.abs(diff);
+          if (abs <= 35 && abs < minStraightDiff) {
+            minStraightDiff = abs;
+            straight = link;
+          } else if (diff < -35 && diff >= -135) {
+            if (!left || abs < Math.abs(angleDiff(currentHeading, left.heading))) left = link;
+          } else if (diff > 35 && diff <= 135) {
+            if (!right || abs < Math.abs(angleDiff(currentHeading, right.heading))) right = link;
+          } else if (abs > 135) {
+            const rearDist = 180 - abs;
+            if (rearDist < minRearDiff) {
+              minRearDiff = rearDist;
+              rear = link;
+            }
+          }
+        }
+
+        const isIntersection = links.length >= 3 || (!!left && !!right);
+        const isTIntersection = !straight && (!!left || !!right);
+        return { straight, left, right, rear, isIntersection, isTIntersection };
+      }
+
+      function findNextIntersectionAhead(startLink, startHeading, currentStreet) {
+        if (!state.svService || !startLink || !startLink.pano) return;
+        const token = ++lookAheadToken;
+        const visited = new Set([startLink.pano]);
+        const currentLower = (currentStreet || '').toLowerCase();
+        const MAX_HOPS = 8;
+
+        function probe(panoId, heading, depth) {
+          if (token !== lookAheadToken || depth > MAX_HOPS) {
+            if (token === lookAheadToken) updateApproachingHUD('—');
+            return;
+          }
+
+          state.svService.getPanorama({ pano: panoId }, (data, status) => {
+            if (token !== lookAheadToken) return;
+            if (status !== 'OK' || !data || !data.links) {
+              updateApproachingHUD('—');
+              return;
+            }
+
+            const c = classifyLinks(data.links, heading);
+            if (c.isIntersection) {
+              const names = [];
+              [c.left, c.right].forEach((lnk) => {
+                const name = cleanStreetName(lnk && lnk.description);
+                if (
+                  name &&
+                  name.toLowerCase() !== currentLower &&
+                  !names.includes(name)
+                ) {
+                  names.push(name);
+                }
+              });
+
+              const label = names.length
+                ? names.join(' & ')
+                : (c.isTIntersection ? 'T-Intersection' : 'Intersection');
+              updateApproachingHUD(label);
+              return;
+            }
+
+            if (c.straight && c.straight.pano && !visited.has(c.straight.pano)) {
+              visited.add(c.straight.pano);
+              probe(c.straight.pano, c.straight.heading, depth + 1);
+            } else {
+              updateApproachingHUD('—');
+            }
+          });
+        }
+
+        probe(startLink.pano, startLink.heading || startHeading, 1);
+      }
+
+      function updateStreetNameFromGoogle(panoData) {
+        const desc = (panoData.location && panoData.location.description) || '';
+        const latLng = panoData.location && panoData.location.latLng;
+        if (desc) {
+          const clean = cleanStreetName(desc);
+          state.lastStreetName = clean;
+          el.streetNameDisplay.textContent = clean;
+        }
+        if (latLng && state.geocoder) {
+          state.geocoder.geocode({ location: latLng }, (results, status) => {
+            if (status === 'OK' && results && results[0]) {
+              const routeComp = results[0].address_components.find((c) => c.types.includes('route'));
+              if (routeComp) {
+                state.lastStreetName = routeComp.long_name;
+                el.streetNameDisplay.textContent = routeComp.long_name;
+              }
+            }
+          });
+        }
+      }
+
+      function startGoogleStreetView(lat, lng) {
+        el.streetViewPano.classList.remove('hidden');
+        el.demoDriveCanvas.classList.add('hidden');
+        el.streetNameDisplay.textContent = 'Finding nearest Street View...';
+        updateApproachingHUD('scanning...');
+        state.straightSteps = 0;
+
+        const target = new google.maps.LatLng(lat, lng);
+        state.svService.getPanorama({ location: target, radius: 500 }, (data, status) => {
+          if (status !== 'OK' || !data) {
+            showToast('No Street View found within 500m. Try another point.');
+            returnToPicker();
+            return;
+          }
+
+          const links = data.links || [];
+          const initialLink = links.length ? links[Math.floor(Math.random() * links.length)] : null;
+          const startHeading = initialLink ? initialLink.heading : 0;
+
+          state.pano = new google.maps.StreetViewPanorama(el.streetViewPano, {
+            pano: data.location.pano,
+            pov: { heading: startHeading, pitch: 0 },
+            zoom: 1,
+            addressControl: false,
+            fullscreenControl: false,
+            motionTracking: false,
+            showRoadLabels: true
+          });
+
+          const startLat = data.location.latLng.lat();
+          const startLng = data.location.latLng.lng();
+          initGoogleMiniMap(startLat, startLng, startHeading);
+          updateCompass(startHeading);
+          updateCoordsHUD(startLat, startLng);
+          updateStreetNameFromGoogle(data);
+
+          state.pano.addListener('pov_changed', () => {
+            const pov = state.pano.getPov();
+            if (pov && typeof pov.heading === 'number') {
+              updateCompass(pov.heading);
+            }
+          });
+
+          state.pano.addListener('position_changed', () => {
+            const pos = state.pano.getPosition();
+            if (pos) updateCoordsHUD(pos.lat(), pos.lng());
+          });
+
+          state.isDriving = true;
+          setDriveStatus(false);
+          scheduleNextGoogleStep();
+        });
+      }
+
+      function scheduleNextGoogleStep() {
+        clearTimeout(state.driveTimer);
+        if (!state.isDriving || state.mode !== 'google') return;
+        state.driveTimer = setTimeout(() => {
+          if (!state.isPaused && state.isDriving) {
+            stepGoogleStreetView();
+          }
+          scheduleNextGoogleStep();
+        }, state.speedMs);
+      }
+
+      function stepGoogleStreetView() {
+        if (!state.pano) return;
+        const links = state.pano.getLinks() || [];
+        if (!links.length) return;
+
+        const c = classifyLinks(links, state.currentHeading);
+        const currentLower = (state.lastStreetName || '').toLowerCase();
+        let chosen = null;
+
+        // Gather any intersecting street names at the current node
+        const intersectingNames = [];
+        [c.left, c.right].forEach((lnk) => {
+          const name = cleanStreetName(lnk && lnk.description);
+          if (
+            name &&
+            name.toLowerCase() !== currentLower &&
+            !intersectingNames.includes(name)
+          ) {
+            intersectingNames.push(name);
+          }
+        });
+
+        if (c.isIntersection) {
+          el.intersectionAlert.classList.remove('hidden');
+          el.intersectionAlertText.textContent = c.isTIntersection ? 'T-Intersection' : 'Intersection Ahead';
+          const label = intersectingNames.length
+            ? intersectingNames.join(' & ')
+            : (c.isTIntersection ? 'T-Intersection' : 'Intersection');
+          updateApproachingHUD(label);
+          // Cancel any older look-ahead request
+          lookAheadToken++;
+        } else {
+          el.intersectionAlert.classList.add('hidden');
+          // Look ahead along the straight path for the next actual intersection
+          if (c.straight) {
+            findNextIntersectionAhead(c.straight, c.straight.heading, state.lastStreetName);
+          } else {
+            updateApproachingHUD('—');
+          }
+        }
+
+        if (state.queuedTurn === 'left' && c.left) {
+          chosen = c.left;
+          state.queuedTurn = null;
+          state.straightSteps = 0;
+          updateQueueHUD();
+          showToast('Turning Left');
+        } else if (state.queuedTurn === 'right' && c.right) {
+          chosen = c.right;
+          state.queuedTurn = null;
+          state.straightSteps = 0;
+          updateQueueHUD();
+          showToast('Turning Right');
+        } else if (c.straight) {
+          chosen = c.straight;
+          checkAutoTurn();
+        } else if (c.isTIntersection) {
+          const opts = [c.left, c.right].filter(Boolean);
+          chosen = opts[Math.floor(Math.random() * opts.length)];
+          state.straightSteps = 0;
+          showToast('T-Intersection: Random turn');
+        } else {
+          chosen = c.left || c.right || c.rear || links[0];
+          checkAutoTurn();
+        }
+
+        if (chosen) {
+          state.pano.setPov({ heading: chosen.heading, pitch: 0 });
+          state.pano.setPano(chosen.pano);
+          updateCompass(chosen.heading);
+          if (chosen.description) {
+            state.lastStreetName = cleanStreetName(chosen.description);
+            el.streetNameDisplay.textContent = state.lastStreetName;
+          }
+        }
+      }
+
+      function reverseGoogleDirection() {
+        if (!state.pano) return;
+        const links = state.pano.getLinks() || [];
+        const c = classifyLinks(links, state.currentHeading);
+        const newHeading = c.rear ? c.rear.heading : normalizeAngle(state.currentHeading + 180);
+        state.pano.setPov({ heading: newHeading, pitch: 0 });
+        state.straightSteps = 0;
+        lookAheadToken++;
+        updateCompass(newHeading);
+        showToast('Reversed Direction (180°)');
+      }
+
+      // -------------------- Simulated Demo Mode Driving Engine --------------------
+      function startDemoDriving() {
+        el.streetViewPano.classList.add('hidden');
+        el.demoDriveCanvas.classList.remove('hidden');
+        el.googleMiniMap.classList.add('hidden');
+        el.demoMiniMap.classList.remove('hidden');
+
+        state.demo.gx = 0;
+        state.demo.gy = 0;
+        state.demo.dir = Math.floor(Math.random() * 4);
+        state.demo.progress = 0;
+        state.straightSteps = 0;
+        state.demo.lastTime = performance.now();
+        updateCompass(state.demo.dir * 90);
+        updateDemoStreetLabel();
+        renderDemoMiniMap();
+        state.isDriving = true;
+        setDriveStatus(false);
+
+        if (state.demo.animFrame) cancelAnimationFrame(state.demo.animFrame);
+        state.demo.animFrame = requestAnimationFrame(demoLoop);
+      }
+
+      function updateDemoStreetLabel() {
+        const d = state.demo;
+        const ew = d.roadsEW[((d.gy % d.roadsEW.length) + d.roadsEW.length) % d.roadsEW.length];
+        const ns = d.roadsNS[((d.gx % d.roadsNS.length) + d.roadsNS.length) % d.roadsNS.length];
+        const currentRoad = (d.dir === 0 || d.dir === 2) ? ns : ew;
+        const nextCrossStreet = (d.dir === 0 || d.dir === 2) ? ew : ns;
+
+        el.streetNameDisplay.textContent = currentRoad;
+        // Always show information about the next intersection
+        updateApproachingHUD(nextCrossStreet);
+
+        if (d.progress > 0.72) {
+          el.intersectionAlert.classList.remove('hidden');
+          const isT = ((d.gx + d.gy) % 5 === 0);
+          el.intersectionAlertText.textContent = isT ? 'T-Intersection Ahead' : 'Intersection Ahead';
+        } else {
+          el.intersectionAlert.classList.add('hidden');
+        }
+        const lat = (parseFloat(el.inputLat.value) || 43.6532) + d.gy * 0.0012;
+        const lng = (parseFloat(el.inputLng.value) || -79.3832) + d.gx * 0.0015;
+        updateCoordsHUD(lat, lng);
+      }
+
+      function advanceDemoIntersection() {
+        const d = state.demo;
+        const isT = ((d.gx + d.gy) % 5 === 0);
+        if (state.queuedTurn === 'left') {
+          d.dir = (d.dir + 3) % 4;
+          state.queuedTurn = null;
+          state.straightSteps = 0;
+          updateQueueHUD();
+          showToast('Turned Left');
+        } else if (state.queuedTurn === 'right') {
+          d.dir = (d.dir + 1) % 4;
+          state.queuedTurn = null;
+          state.straightSteps = 0;
+          updateQueueHUD();
+          showToast('Turned Right');
+        } else if (isT) {
+          const turn = Math.random() < 0.5 ? 3 : 1;
+          d.dir = (d.dir + turn) % 4;
+          state.straightSteps = 0;
+          showToast(`T-Intersection: Auto-turned ${turn === 3 ? 'Left' : 'Right'}`);
+        } else {
+          checkAutoTurn();
+        }
+        updateCompass(d.dir * 90);
+        if (d.dir === 0) d.gy += 1;
+        else if (d.dir === 1) d.gx += 1;
+        else if (d.dir === 2) d.gy -= 1;
+        else d.gx -= 1;
+      }
+
+      function renderDemoMiniMap() {
+        const canvas = el.demoMiniMap;
+        const rect = canvas.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+        const dpr = window.devicePixelRatio || 1;
+        canvas.width = rect.width * dpr;
+        canvas.height = rect.height * dpr;
+        const ctx = canvas.getContext('2d');
+        ctx.scale(dpr, dpr);
+
+        const w = rect.width;
+        const h = rect.height;
+        const cx = w / 2;
+        const cy = h / 2;
+        const cell = 28;
+        const d = state.demo;
+
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(0, 0, w, h);
+
+        // Compute smooth offset based on progress
+        let ox = 0;
+        let oy = 0;
+        if (d.dir === 0) oy = d.progress * cell;
+        else if (d.dir === 1) ox = -d.progress * cell;
+        else if (d.dir === 2) oy = -d.progress * cell;
+        else ox = d.progress * cell;
+
+        // Draw city block grid
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
+        ctx.lineWidth = 4;
+        for (let i = -5; i <= 5; i++) {
+          const x = cx + i * cell + ox;
+          ctx.beginPath();
+          ctx.moveTo(x, 0);
+          ctx.lineTo(x, h);
+          ctx.stroke();
+
+          const y = cy + i * cell + oy;
+          ctx.beginPath();
+          ctx.moveTo(0, y);
+          ctx.lineTo(w, y);
+          ctx.stroke();
+        }
+
+        // Draw directional arrow marker at center
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate((d.dir * Math.PI) / 2);
+        ctx.fillStyle = '#38bdf8';
+        ctx.beginPath();
+        ctx.moveTo(0, -8);
+        ctx.lineTo(6, 7);
+        ctx.lineTo(0, 4);
+        ctx.lineTo(-6, 7);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+
+      function demoLoop(now) {
+        if (!state.isDriving || state.mode !== 'demo') return;
+        const dt = Math.min(0.1, (now - state.demo.lastTime) / 1000);
+        state.demo.lastTime = now;
+
+        if (!state.isPaused) {
+          const speedFactor = 1800 / state.speedMs;
+          state.demo.progress += dt * 0.36 * speedFactor;
+          if (state.demo.progress >= 1) {
+            state.demo.progress -= 1;
+            advanceDemoIntersection();
+          }
+          updateDemoStreetLabel();
+        }
+
+        renderDemoRoad();
+        renderDemoMiniMap();
+        state.demo.animFrame = requestAnimationFrame(demoLoop);
+      }
+
+      function renderDemoRoad() {
+        const canvas = el.demoDriveCanvas;
+        const rect = canvas.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+        const dpr = window.devicePixelRatio || 1;
+        canvas.width = rect.width * dpr;
+        canvas.height = rect.height * dpr;
+        const ctx = canvas.getContext('2d');
+        ctx.scale(dpr, dpr);
+
+        const w = rect.width;
+        const h = rect.height;
+        const horizon = h * 0.44;
+        const p = state.demo.progress;
+
+        // Night sky gradient
+        const sky = ctx.createLinearGradient(0, 0, 0, horizon);
+        sky.addColorStop(0, '#070b14');
+        sky.addColorStop(1, '#172554');
+        ctx.fillStyle = sky;
+        ctx.fillRect(0, 0, w, horizon);
+
+        // Ground plane
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(0, horizon, w, h - horizon);
+
+        // Perspective road trapezoid
+        const roadTopW = w * 0.08;
+        const roadBotW = w * 0.72;
+        ctx.fillStyle = '#1e293b';
+        ctx.beginPath();
+        ctx.moveTo(w / 2 - roadTopW / 2, horizon);
+        ctx.lineTo(w / 2 + roadTopW / 2, horizon);
+        ctx.lineTo(w / 2 + roadBotW / 2, h);
+        ctx.lineTo(w / 2 - roadBotW / 2, h);
+        ctx.closePath();
+        ctx.fill();
+
+        // Crosswalk / intersection bar approaching
+        const intY = horizon + (h - horizon) * Math.pow(p, 1.8);
+        if (p > 0.5) {
+          ctx.fillStyle = `rgba(226, 232, 240, ${(p - 0.5) * 0.9})`;
+          const iw = roadTopW + (roadBotW - roadTopW) * Math.pow(p, 1.8);
+          ctx.fillRect(w / 2 - iw / 2, intY, iw, 6);
+        }
+
+        // Dashed center line
+        ctx.strokeStyle = '#facc15';
+        ctx.lineWidth = 3;
+        for (let i = 0; i < 6; i++) {
+          const t1 = ((i / 6) + p) % 1;
+          const t2 = Math.min(1, t1 + 0.08);
+          const y1 = horizon + (h - horizon) * (t1 * t1);
+          const y2 = horizon + (h - horizon) * (t2 * t2);
+          ctx.beginPath();
+          ctx.moveTo(w / 2, y1);
+          ctx.lineTo(w / 2, y2);
+          ctx.stroke();
+        }
+
+        // Stylized buildings on both sides for depth
+        for (let i = 0; i < 5; i++) {
+          const t = ((i / 5) + p) % 1;
+          const scale = 0.15 + t * 0.95;
+          const bh = 160 * scale;
+          const bw = 90 * scale;
+          const by = horizon + (h - horizon) * (t * t) * 0.65;
+          const offset = (roadTopW / 2 + (roadBotW - roadTopW) / 2 * (t * t)) + 16 * scale;
+          ctx.fillStyle = i % 2 === 0 ? '#0b1220' : '#111b30';
+          ctx.fillRect(w / 2 - offset - bw, by - bh, bw, bh);
+          ctx.fillRect(w / 2 + offset, by - bh, bw, bh);
+          // Subtle window lights
+          ctx.fillStyle = 'rgba(250, 204, 21, 0.32)';
+          ctx.fillRect(w / 2 - offset - bw * 0.65, by - bh * 0.72, 10 * scale, 14 * scale);
+          ctx.fillRect(w / 2 + offset + bw * 0.35, by - bh * 0.6, 10 * scale, 14 * scale);
+        }
+
+        // Subtle demo badge watermark
+        ctx.fillStyle = 'rgba(148, 163, 184, 0.45)';
+        ctx.font = '500 11px JetBrains Mono, monospace';
+        ctx.fillText('SIMULATED DEMO MODE', 18, h - 18);
+      }
+
+      // -------------------- Navigation & Controls --------------------
+      function startDriving() {
+        const lat = parseFloat(el.inputLat.value);
+        const lng = parseFloat(el.inputLng.value);
+        if (Number.isNaN(lat) || Number.isNaN(lng)) {
+          showToast('Please enter valid Latitude and Longitude.');
+          return;
+        }
+        el.pickerView.classList.add('hidden');
+        el.driveView.classList.remove('hidden');
+        el.driveView.classList.add('flex');
+        state.queuedTurn = null;
+        state.straightSteps = 0;
+        lookAheadToken++;
+        updateQueueHUD();
+        updateApproachingHUD('—');
+
+        if (state.mode === 'google') {
+          startGoogleStreetView(lat, lng);
+        } else {
+          startDemoDriving();
+        }
+      }
+
+      function returnToPicker() {
+        state.isDriving = false;
+        lookAheadToken++;
+        clearTimeout(state.driveTimer);
+        if (state.demo.animFrame) cancelAnimationFrame(state.demo.animFrame);
+        el.driveView.classList.add('hidden');
+        el.driveView.classList.remove('flex');
+        el.pickerView.classList.remove('hidden');
+        updateApproachingHUD('—');
+        if (state.mode === 'demo') drawDemoGlobe();
+      }
+
+      function queueTurn(turn) {
+        if (!state.isDriving) return;
+        state.queuedTurn = turn === 'straight' ? null : turn;
+        updateQueueHUD();
+        if (turn === 'left') showToast('Queued: Turn Left at next intersection');
+        else if (turn === 'right') showToast('Queued: Turn Right at next intersection');
+        else showToast('Turn cleared: Continuing Straight');
+      }
+
+      function reverseDirection() {
+        if (!state.isDriving) return;
+        if (state.mode === 'google') {
+          reverseGoogleDirection();
+        } else {
+          state.demo.dir = (state.demo.dir + 2) % 4;
+          state.straightSteps = 0;
+          updateCompass(state.demo.dir * 90);
+          updateDemoStreetLabel();
+          showToast('Reversed Direction (180°)');
+        }
+      }
+
+      // -------------------- Event Listeners --------------------
+      if (state.apiKey) {
+        el.apiKeyInput.value = state.apiKey;
+      }
+
+      el.btnSaveKey.addEventListener('click', async () => {
+        const key = el.apiKeyInput.value.trim();
+        if (!key) {
+          el.apiKeyError.textContent = 'Please paste a Google Maps JavaScript API key, or click "Try Simulated Demo Mode".';
+          el.apiKeyError.classList.remove('hidden');
+          return;
+        }
+        el.apiKeyError.classList.add('hidden');
+        el.btnSaveKey.textContent = 'Loading Maps...';
+        try {
+          await loadGoogleMapsScript(key);
+          localStorage.setItem(STORAGE_KEY, key);
+          state.apiKey = key;
+          state.mode = 'google';
+          el.setupModal.classList.add('hidden');
+          initGoogleMapPicker();
+        } catch (err) {
+          el.apiKeyError.textContent = err.message || 'Could not load Google Maps.';
+          el.apiKeyError.classList.remove('hidden');
+        } finally {
+          el.btnSaveKey.textContent = 'Launch with Google Maps';
+        }
+      });
+
+      el.btnDemoMode.addEventListener('click', () => {
+        state.mode = 'demo';
+        el.setupModal.classList.add('hidden');
+        el.mapPicker.classList.add('hidden');
+        el.mapTiltControls.classList.add('hidden');
+        el.demoGlobeCanvas.classList.remove('hidden');
+        el.modeBadge.textContent = 'Simulated Demo Mode';
+        drawDemoGlobe();
+        showToast('Demo Mode Active — pick a city and hit Start Driving!');
+      });
+
+      el.btnChangeKey.addEventListener('click', () => {
+        el.setupModal.classList.remove('hidden');
+      });
+
+      el.btnTiltToggle.addEventListener('click', () => {
+        if (!state.map) return;
+        state.mapTilt = state.mapTilt === 45 ? 0 : 45;
+        state.map.setTilt(state.mapTilt);
+        el.btnTiltToggle.textContent = `Tilt: ${state.mapTilt}°`;
+      });
+
+      el.btnRotateMap.addEventListener('click', () => {
+        if (!state.map) return;
+        state.mapHeading = (state.mapHeading + 45) % 360;
+        state.map.setHeading(state.mapHeading);
+      });
+
+      document.querySelectorAll('.preset-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const lat = parseFloat(btn.dataset.lat);
+          const lng = parseFloat(btn.dataset.lng);
+          el.inputLat.value = lat.toFixed(4);
+          el.inputLng.value = lng.toFixed(4);
+          state.currentCity = btn.dataset.city;
+          if (state.mode === 'google' && state.map) {
+            const pos = { lat, lng };
+            state.map.panTo(pos);
+            state.map.setZoom(14);
+            if (state.mapMarker) state.mapMarker.setPosition(pos);
+          } else {
+            drawDemoGlobe();
+          }
+          showToast(`Selected ${btn.dataset.city}`);
+        });
+      });
+
+      el.btnStartDriving.addEventListener('click', startDriving);
+      el.btnBackToMap.addEventListener('click', returnToPicker);
+      el.btnCtrlLeft.addEventListener('click', () => queueTurn('left'));
+      el.btnCtrlRight.addEventListener('click', () => queueTurn('right'));
+      el.btnCtrlUp.addEventListener('click', () => queueTurn('straight'));
+      el.btnCtrlDown.addEventListener('click', reverseDirection);
+      el.btnPause.addEventListener('click', () => setDriveStatus(!state.isPaused));
+      el.speedSelect.addEventListener('change', (e) => {
+        state.speedMs = parseInt(e.target.value, 10) || 1800;
+        showToast(`Speed updated`);
+      });
+
+      window.addEventListener('keydown', (e) => {
+        if (!state.isDriving) return;
+        if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', ' '].includes(e.key)) {
+          e.preventDefault();
+        }
+        if (e.key === 'ArrowLeft') queueTurn('left');
+        else if (e.key === 'ArrowRight') queueTurn('right');
+        else if (e.key === 'ArrowUp') queueTurn('straight');
+        else if (e.key === 'ArrowDown') reverseDirection();
+        else if (e.key === ' ') setDriveStatus(!state.isPaused);
+      });
+
+      window.addEventListener('resize', () => {
+        if (!el.pickerView.classList.contains('hidden') && state.mode === 'demo') {
+          drawDemoGlobe();
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
