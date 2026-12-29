@@ -39,15 +39,18 @@
       transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
       transform-origin: center center;
     }
-    /* Mini-map semi-transparent by default, opaque on hover */
+    /* Mini-map semi-transparent by default, opaque and bigger on hover */
     #mini-map-container {
+      width: 208px;
+      height: 144px;
       opacity: 0.48;
-      transition: opacity 0.25s ease, transform 0.25s ease, box-shadow 0.25s ease;
+      transition: opacity 0.25s ease, width 0.25s ease, height 0.25s ease, box-shadow 0.25s ease;
     }
     #mini-map-container:hover {
+      width: 340px;
+      height: 240px;
       opacity: 1;
-      transform: scale(1.03);
-      box-shadow: 0 20px 35px -10px rgba(0, 0, 0, 0.75);
+      box-shadow: 0 22px 40px -10px rgba(0, 0, 0, 0.85);
     }
     /* Subtle pulsing dot for live status */
     @keyframes pulse-dot {
@@ -261,13 +264,18 @@
         </div>
       </div>
 
-      <!-- Small Semi-Transparent Mini-Map (Bottom-Right, opaque on hover) -->
+      <!-- Small Semi-Transparent Mini-Map (Bottom-Right, larger & opaque on hover, clickable + zoomable) -->
       <div
         id="mini-map-container"
-        class="hidden sm:block absolute bottom-4 right-4 z-30 w-52 h-36 rounded-xl overflow-hidden border border-slate-400/30 shadow-xl bg-slate-900"
+        class="hidden sm:block absolute bottom-4 right-4 z-30 rounded-xl overflow-hidden border border-slate-400/30 shadow-xl bg-slate-900"
       >
         <div id="google-mini-map" class="w-full h-full hidden"></div>
-        <canvas id="demo-mini-map" class="w-full h-full block"></canvas>
+        <canvas id="demo-mini-map" class="w-full h-full block cursor-pointer"></canvas>
+        <!-- Custom +/- zoom buttons for Demo Mode (Google Maps renders its own native zoom buttons) -->
+        <div id="demo-mini-map-zoom" class="absolute bottom-2 right-2 z-10 flex flex-col gap-1">
+          <button id="btn-demo-zoom-in" title="Zoom In" class="w-6 h-6 rounded bg-slate-800/90 hover:bg-slate-700 border border-slate-600 text-xs font-bold text-slate-100 leading-none flex items-center justify-center cursor-pointer">+</button>
+          <button id="btn-demo-zoom-out" title="Zoom Out" class="w-6 h-6 rounded bg-slate-800/90 hover:bg-slate-700 border border-slate-600 text-xs font-bold text-slate-100 leading-none flex items-center justify-center cursor-pointer">−</button>
+        </div>
       </div>
 
       <!-- On-Screen Driving Controls (Bottom-Center above status bar) -->
@@ -375,6 +383,7 @@
           gy: 0,
           dir: 0, // 0=N, 1=E, 2=S, 3=W
           progress: 0,
+          miniMapCell: 28,
           animFrame: null,
           lastTime: 0,
           roadsEW: ['King St W', 'Queen St W', 'Dundas St W', 'Bloor St W', 'College St', 'Front St W'],
@@ -405,6 +414,9 @@
         demoDriveCanvas: document.getElementById('demo-drive-canvas'),
         googleMiniMap: document.getElementById('google-mini-map'),
         demoMiniMap: document.getElementById('demo-mini-map'),
+        demoMiniMapZoom: document.getElementById('demo-mini-map-zoom'),
+        btnDemoZoomIn: document.getElementById('btn-demo-zoom-in'),
+        btnDemoZoomOut: document.getElementById('btn-demo-zoom-out'),
         compassRing: document.getElementById('compass-ring'),
         compassHeadingText: document.getElementById('compass-heading-text'),
         queueIcon: document.getElementById('queue-icon'),
@@ -600,6 +612,7 @@
       function initGoogleMiniMap(lat, lng, heading) {
         el.googleMiniMap.classList.remove('hidden');
         el.demoMiniMap.classList.add('hidden');
+        el.demoMiniMapZoom.classList.add('hidden');
 
         const center = { lat, lng };
         if (!state.miniMap) {
@@ -607,9 +620,15 @@
             center,
             zoom: 16,
             disableDefaultUI: true,
-            gestureHandling: 'cooperative',
+            zoomControl: true,
+            zoomControlOptions: {
+              position: google.maps.ControlPosition.RIGHT_BOTTOM
+            },
+            scrollwheel: true,
+            gestureHandling: 'greedy',
             mapTypeId: 'roadmap'
           });
+
           state.miniMapMarker = new google.maps.Marker({
             position: center,
             map: state.miniMap,
@@ -622,6 +641,30 @@
               strokeWeight: 1.5,
               rotation: heading || 0
             }
+          });
+
+          // Click mini-map to jump and resume driving from clicked location
+          state.miniMap.addListener('click', (e) => {
+            if (!state.isDriving || state.mode !== 'google' || !state.svService || !state.pano) return;
+            const clickedLatLng = e.latLng;
+            state.svService.getPanorama({ location: clickedLatLng, radius: 500 }, (data, status) => {
+              if (status !== 'OK' || !data) {
+                showToast('No Street View near clicked point.');
+                return;
+              }
+              const links = data.links || [];
+              const nextLink = links.length ? links[0] : null;
+              const newHeading = nextLink ? nextLink.heading : state.currentHeading;
+              lookAheadToken++;
+              state.straightSteps = 0;
+              state.pano.setPano(data.location.pano);
+              state.pano.setPov({ heading: newHeading, pitch: 0 });
+              updateCompass(newHeading);
+              updateCoordsHUD(data.location.latLng.lat(), data.location.latLng.lng());
+              updateStreetNameFromGoogle(data);
+              setDriveStatus(false);
+              showToast('Jumped to clicked location');
+            });
           });
         } else {
           state.miniMap.setCenter(center);
@@ -982,9 +1025,17 @@
           chosen = opts[Math.floor(Math.random() * opts.length)];
           state.straightSteps = 0;
           showToast('T-Intersection: Random turn');
+        } else if (c.left || c.right) {
+          chosen = c.left || c.right;
+          state.straightSteps = 0;
         } else {
-          chosen = c.left || c.right || c.rear || links[0];
-          checkAutoTurn();
+          // Dead-end: reverse and queue a random turn for the next intersection
+          chosen = c.rear || links[0];
+          const randomTurn = Math.random() < 0.5 ? 'left' : 'right';
+          state.queuedTurn = randomTurn;
+          state.straightSteps = 0;
+          updateQueueHUD();
+          showToast(`Dead-end: Reversing & queuing ${randomTurn === 'left' ? 'Left' : 'Right'} turn`);
         }
 
         if (chosen) {
@@ -1016,6 +1067,7 @@
         el.demoDriveCanvas.classList.remove('hidden');
         el.googleMiniMap.classList.add('hidden');
         el.demoMiniMap.classList.remove('hidden');
+        el.demoMiniMapZoom.classList.remove('hidden');
 
         state.demo.gx = 0;
         state.demo.gy = 0;
@@ -1059,6 +1111,7 @@
       function advanceDemoIntersection() {
         const d = state.demo;
         const isT = ((d.gx + d.gy) % 5 === 0);
+        const isDeadEnd = (((d.gx * 7 + d.gy * 13) % 19 === 0) && (d.gx !== 0 || d.gy !== 0));
         if (state.queuedTurn === 'left') {
           d.dir = (d.dir + 3) % 4;
           state.queuedTurn = null;
@@ -1071,6 +1124,13 @@
           state.straightSteps = 0;
           updateQueueHUD();
           showToast('Turned Right');
+        } else if (isDeadEnd) {
+          d.dir = (d.dir + 2) % 4;
+          const randomTurn = Math.random() < 0.5 ? 'left' : 'right';
+          state.queuedTurn = randomTurn;
+          state.straightSteps = 0;
+          updateQueueHUD();
+          showToast(`Dead-end: Reversing & queuing ${randomTurn === 'left' ? 'Left' : 'Right'} turn`);
         } else if (isT) {
           const turn = Math.random() < 0.5 ? 3 : 1;
           d.dir = (d.dir + turn) % 4;
@@ -1100,7 +1160,7 @@
         const h = rect.height;
         const cx = w / 2;
         const cy = h / 2;
-        const cell = 28;
+        const cell = state.demo.miniMapCell;
         const d = state.demo;
 
         ctx.fillStyle = '#0f172a';
@@ -1115,16 +1175,19 @@
         else ox = d.progress * cell;
 
         // Draw city block grid
+        const linesX = Math.ceil(w / cell) + 2;
+        const linesY = Math.ceil(h / cell) + 2;
         ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
-        ctx.lineWidth = 4;
-        for (let i = -5; i <= 5; i++) {
+        ctx.lineWidth = Math.max(2, cell * 0.14);
+        for (let i = -linesX; i <= linesX; i++) {
           const x = cx + i * cell + ox;
           ctx.beginPath();
           ctx.moveTo(x, 0);
           ctx.lineTo(x, h);
           ctx.stroke();
-
-          const y = cy + i * cell + oy;
+        }
+        for (let j = -linesY; j <= linesY; j++) {
+          const y = cy + j * cell + oy;
           ctx.beginPath();
           ctx.moveTo(0, y);
           ctx.lineTo(w, y);
@@ -1145,6 +1208,44 @@
         ctx.fill();
         ctx.restore();
       }
+
+      // Demo mini-map click to jump & resume driving
+      el.demoMiniMap.addEventListener('click', (e) => {
+        if (!state.isDriving || state.mode !== 'demo') return;
+        const rect = el.demoMiniMap.getBoundingClientRect();
+        const dx = e.clientX - rect.left - rect.width / 2;
+        const dy = e.clientY - rect.top - rect.height / 2;
+        const cell = state.demo.miniMapCell;
+        state.demo.gx += Math.round(dx / cell);
+        state.demo.gy -= Math.round(dy / cell);
+        state.demo.progress = 0;
+        state.straightSteps = 0;
+        updateDemoStreetLabel();
+        renderDemoMiniMap();
+        setDriveStatus(false);
+        showToast('Jumped to clicked location');
+      });
+
+      // Demo mini-map zoom via mouse wheel (no Ctrl needed)
+      el.demoMiniMap.addEventListener('wheel', (e) => {
+        if (state.mode !== 'demo') return;
+        e.preventDefault();
+        const delta = e.deltaY < 0 ? 4 : -4;
+        state.demo.miniMapCell = Math.max(14, Math.min(64, state.demo.miniMapCell + delta));
+        renderDemoMiniMap();
+      }, { passive: false });
+
+      el.btnDemoZoomIn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        state.demo.miniMapCell = Math.min(64, state.demo.miniMapCell + 6);
+        renderDemoMiniMap();
+      });
+
+      el.btnDemoZoomOut.addEventListener('click', (e) => {
+        e.stopPropagation();
+        state.demo.miniMapCell = Math.max(14, state.demo.miniMapCell - 6);
+        renderDemoMiniMap();
+      });
 
       function demoLoop(now) {
         if (!state.isDriving || state.mode !== 'demo') return;
