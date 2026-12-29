@@ -191,11 +191,11 @@
         <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
           <div class="sm:col-span-4">
             <label class="block text-[11px] text-slate-400 mb-1 uppercase tracking-wider">Latitude</label>
-            <input id="input-lat" type="number" step="0.0001" value="43.6532" class="w-full px-3 py-2 rounded-xl bg-slate-900/90 border border-slate-700 focus:border-sky-500 outline-none text-sm font-mono-tech text-white" />
+            <input id="input-lat" type="number" min="-90" max="90" step="0.0001" value="43.6532" class="w-full px-3 py-2 rounded-xl bg-slate-900/90 border border-slate-700 focus:border-sky-500 outline-none text-sm font-mono-tech text-white" />
           </div>
           <div class="sm:col-span-4">
             <label class="block text-[11px] text-slate-400 mb-1 uppercase tracking-wider">Longitude</label>
-            <input id="input-lng" type="number" step="0.0001" value="-79.3832" class="w-full px-3 py-2 rounded-xl bg-slate-900/90 border border-slate-700 focus:border-sky-500 outline-none text-sm font-mono-tech text-white" />
+            <input id="input-lng" type="number" min="-180" max="180" step="0.0001" value="-79.3832" class="w-full px-3 py-2 rounded-xl bg-slate-900/90 border border-slate-700 focus:border-sky-500 outline-none text-sm font-mono-tech text-white" />
           </div>
           <div class="sm:col-span-4">
             <button id="btn-start-driving" class="w-full py-2.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm shadow-lg shadow-emerald-500/25 flex items-center justify-center gap-2 control-btn cursor-pointer">
@@ -377,6 +377,8 @@
         lastStreetName: '',
         lastIntersectingText: '—',
         straightSteps: 0,
+        streetNameRequestId: 0,
+        googleRequestId: 0,
         // Demo grid state
         demo: {
           gx: 0,
@@ -879,6 +881,7 @@
       }
 
       function updateStreetNameFromGoogle(panoData) {
+        const requestId = ++state.streetNameRequestId;
         const desc = (panoData.location && panoData.location.description) || '';
         const latLng = panoData.location && panoData.location.latLng;
         if (desc) {
@@ -888,6 +891,7 @@
         }
         if (latLng && state.geocoder) {
           state.geocoder.geocode({ location: latLng }, (results, status) => {
+            if (requestId !== state.streetNameRequestId) return;
             if (status === 'OK' && results && results[0]) {
               const routeComp = results[0].address_components.find((c) => c.types.includes('route'));
               if (routeComp) {
@@ -900,6 +904,7 @@
       }
 
       function startGoogleStreetView(lat, lng) {
+        const requestId = ++state.googleRequestId;
         el.streetViewPano.classList.remove('hidden');
         el.demoDriveCanvas.classList.add('hidden');
         el.streetNameDisplay.textContent = 'Finding nearest Street View...';
@@ -908,6 +913,7 @@
 
         const target = new google.maps.LatLng(lat, lng);
         state.svService.getPanorama({ location: target, radius: 500 }, (data, status) => {
+          if (requestId !== state.googleRequestId || state.mode !== 'google') return;
           if (status !== 'OK' || !data) {
             showToast('No Street View found within 500m. Try another point.');
             returnToPicker();
@@ -1053,8 +1059,19 @@
         if (!state.pano) return;
         const links = state.pano.getLinks() || [];
         const c = classifyLinks(links, state.currentHeading);
-        const newHeading = c.rear ? c.rear.heading : normalizeAngle(state.currentHeading + 180);
+        if (!c.rear || !c.rear.pano) {
+          showToast('No rear panorama available');
+          return;
+        }
+        const newHeading = c.rear.heading;
         state.pano.setPov({ heading: newHeading, pitch: 0 });
+        state.pano.setPano(c.rear.pano);
+        state.currentHeading = normalizeAngle(newHeading);
+        if (c.rear.description) {
+          state.lastStreetName = cleanStreetName(c.rear.description);
+          el.streetNameDisplay.textContent = state.lastStreetName;
+          state.streetNameRequestId++;
+        }
         state.straightSteps = 0;
         lookAheadToken++;
         updateCompass(newHeading);
@@ -1352,10 +1369,16 @@
 
       // -------------------- Navigation & Controls --------------------
       function startDriving() {
-        const lat = parseFloat(el.inputLat.value);
-        const lng = parseFloat(el.inputLng.value);
-        if (Number.isNaN(lat) || Number.isNaN(lng)) {
+        const latText = el.inputLat.value.trim();
+        const lngText = el.inputLng.value.trim();
+        const lat = Number(latText);
+        const lng = Number(lngText);
+        if (!latText || !lngText || !Number.isFinite(lat) || !Number.isFinite(lng)) {
           showToast('Please enter valid Latitude and Longitude.');
+          return;
+        }
+        if (lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+          showToast('Latitude must be -90 to 90 and Longitude -180 to 180.');
           return;
         }
         el.pickerView.classList.add('hidden');
@@ -1376,9 +1399,13 @@
 
       function returnToPicker() {
         state.isDriving = false;
+        state.isPaused = false;
         lookAheadToken++;
+        state.streetNameRequestId++;
+        state.googleRequestId++;
         clearTimeout(state.driveTimer);
         if (state.demo.animFrame) cancelAnimationFrame(state.demo.animFrame);
+        state.demo.animFrame = null;
         el.driveView.classList.add('hidden');
         el.driveView.classList.remove('flex');
         el.pickerView.classList.remove('hidden');
@@ -1420,6 +1447,9 @@
           el.apiKeyError.classList.remove('hidden');
           return;
         }
+        if (state.isDriving || !el.driveView.classList.contains('hidden')) {
+          returnToPicker();
+        }
         el.apiKeyError.classList.add('hidden');
         el.btnSaveKey.textContent = 'Loading Maps...';
         try {
@@ -1438,6 +1468,9 @@
       });
 
       el.btnDemoMode.addEventListener('click', () => {
+        if (state.isDriving || !el.driveView.classList.contains('hidden')) {
+          returnToPicker();
+        }
         state.mode = 'demo';
         el.setupModal.classList.add('hidden');
         el.mapPicker.classList.add('hidden');
@@ -1449,6 +1482,9 @@
       });
 
       el.btnChangeKey.addEventListener('click', () => {
+        if (state.isDriving || !el.driveView.classList.contains('hidden')) {
+          returnToPicker();
+        }
         el.setupModal.classList.remove('hidden');
       });
 
