@@ -179,13 +179,22 @@
 
       <!-- Floating Coordinate & Launch Panel -->
       <div class="absolute bottom-5 left-1/2 -translate-x-1/2 z-20 w-[94%] max-w-2xl glass-strong rounded-2xl p-4 sm:p-5 shadow-2xl">
-        <!-- Quick-Pick Presets -->
-        <div class="flex flex-wrap items-center gap-1.5 mb-3">
-          <span class="text-[11px] uppercase tracking-wider text-slate-400 mr-1 font-medium">Presets:</span>
-          <button data-lat="43.6532" data-lng="-79.3832" data-city="Toronto" class="preset-btn px-2.5 py-1 rounded-lg bg-slate-800/90 hover:bg-sky-500/20 hover:text-sky-300 border border-slate-700/80 text-xs transition cursor-pointer">Toronto</button>
-          <button data-lat="35.6595" data-lng="139.7004" data-city="Tokyo" class="preset-btn px-2.5 py-1 rounded-lg bg-slate-800/90 hover:bg-sky-500/20 hover:text-sky-300 border border-slate-700/80 text-xs transition cursor-pointer">Tokyo</button>
-          <button data-lat="48.8698" data-lng="2.3075" data-city="Paris" class="preset-btn px-2.5 py-1 rounded-lg bg-slate-800/90 hover:bg-sky-500/20 hover:text-sky-300 border border-slate-700/80 text-xs transition cursor-pointer">Paris</button>
-          <button data-lat="40.7580" data-lng="-73.9855" data-city="New York" class="preset-btn px-2.5 py-1 rounded-lg bg-slate-800/90 hover:bg-sky-500/20 hover:text-sky-300 border border-slate-700/80 text-xs transition cursor-pointer">New York</button>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-3">
+          <div>
+            <label for="location-search" class="block text-[11px] text-slate-400 mb-1 uppercase tracking-wider">Search locations</label>
+            <input id="location-search" type="search" placeholder="City, country or region code" class="w-full px-3 py-2 rounded-xl bg-slate-900/90 border border-slate-700 focus:border-sky-500 outline-none text-sm text-white" />
+          </div>
+          <div>
+            <label for="location-select" class="block text-[11px] text-slate-400 mb-1 uppercase tracking-wider">Starting location</label>
+            <select id="location-select" aria-describedby="location-results" class="w-full px-3 py-2 rounded-xl bg-slate-900/90 border border-slate-700 focus:border-sky-500 outline-none text-sm text-white">
+              <option value="">Choose a location</option>
+            </select>
+          </div>
+          <div class="sm:col-span-2 flex items-center gap-2">
+            <p id="location-results" role="status" class="flex-1 text-[11px] text-slate-400"></p>
+            <button type="button" id="location-previous" class="px-2 py-1 rounded bg-slate-800 text-xs disabled:opacity-40">Previous</button>
+            <button type="button" id="location-next" class="px-2 py-1 rounded bg-slate-800 text-xs disabled:opacity-40">Next</button>
+          </div>
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
@@ -205,7 +214,7 @@
           </div>
         </div>
         <p class="mt-2.5 text-[11px] text-slate-400 text-center">
-          Click anywhere on the map/globe or choose a preset city, then hit <span class="text-emerald-400 font-medium">Start Driving</span>.
+          Click anywhere on the map/globe or choose a location, then hit <span class="text-emerald-400 font-medium">Start Driving</span>.
         </p>
       </div>
     </div>
@@ -343,6 +352,7 @@
   </section>
 
   <!-- ==================== APPLICATION SCRIPT ==================== -->
+  <script src="locations.js"></script>
   <script>
     (function () {
       'use strict';
@@ -409,6 +419,11 @@
         mapTiltControls: document.getElementById('map-tilt-controls'),
         btnTiltToggle: document.getElementById('btn-tilt-toggle'),
         btnRotateMap: document.getElementById('btn-rotate-map'),
+        locationSearch: document.getElementById('location-search'),
+        locationSelect: document.getElementById('location-select'),
+        locationResults: document.getElementById('location-results'),
+        locationPrevious: document.getElementById('location-previous'),
+        locationNext: document.getElementById('location-next'),
         inputLat: document.getElementById('input-lat'),
         inputLng: document.getElementById('input-lng'),
         btnStartDriving: document.getElementById('btn-start-driving'),
@@ -580,7 +595,9 @@
         el.mapTiltControls.classList.remove('hidden');
         el.modeBadge.textContent = 'Google Maps Live Mode';
 
-        const center = { lat: parseFloat(el.inputLat.value) || 43.6532, lng: parseFloat(el.inputLng.value) || -79.3832 };
+        const lat = parseFloat(el.inputLat.value);
+        const lng = parseFloat(el.inputLng.value);
+        const center = { lat: Number.isFinite(lat) ? lat : 43.6532, lng: Number.isFinite(lng) ? lng : -79.3832 };
         state.map = new google.maps.Map(el.mapPicker, {
           center,
           zoom: 3,
@@ -606,6 +623,7 @@
           const lng = e.latLng.lng();
           el.inputLat.value = lat.toFixed(4);
           el.inputLng.value = lng.toFixed(4);
+          el.locationSelect.value = '';
           state.mapMarker.setPosition(e.latLng);
           showToast(`Selected ${lat.toFixed(3)}, ${lng.toFixed(3)}`);
         });
@@ -790,6 +808,7 @@
         const lat = Math.max(-85, Math.min(85, -((y - cy) / (r * 0.85)) * 90));
         el.inputLat.value = lat.toFixed(4);
         el.inputLng.value = lng.toFixed(4);
+        el.locationSelect.value = '';
         drawDemoGlobe();
         showToast(`Selected ${lat.toFixed(2)}, ${lng.toFixed(2)}`);
       });
@@ -1120,8 +1139,8 @@
         } else {
           el.intersectionAlert.classList.add('hidden');
         }
-        const lat = (parseFloat(el.inputLat.value) || 43.6532) + d.gy * 0.0012;
-        const lng = (parseFloat(el.inputLng.value) || -79.3832) + d.gx * 0.0015;
+        const lat = Number(el.inputLat.value) + d.gy * 0.0012;
+        const lng = Number(el.inputLng.value) + d.gx * 0.0015;
         updateCoordsHUD(lat, lng);
       }
 
@@ -1501,13 +1520,62 @@
         state.map.setHeading(state.mapHeading);
       });
 
-      document.querySelectorAll('.preset-btn').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const lat = parseFloat(btn.dataset.lat);
-          const lng = parseFloat(btn.dataset.lng);
-          el.inputLat.value = lat.toFixed(4);
-          el.inputLng.value = lng.toFixed(4);
-          state.currentCity = btn.dataset.city;
+      const locations = window.STREETDRIVE_LOCATIONS;
+      if (Array.isArray(locations)) {
+        const countryNames = typeof Intl.DisplayNames === 'function'
+          ? new Intl.DisplayNames(['en'], { type: 'region' }) : null;
+        const countries = new Map();
+        const normalize = (text) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+        const searchIndex = locations.map(([name, ascii, country, region]) => {
+          if (!countries.has(country)) {
+            countries.set(country, countryNames && /^[A-Z]{2}$/.test(country) ? countryNames.of(country) : country);
+          }
+          return normalize(`${name} ${ascii} ${country} ${countries.get(country)} ${region}`);
+        });
+        const resultLimit = 200;
+        let locationPage = 0;
+        function updateLocations() {
+          const terms = normalize(el.locationSearch.value.trim()).split(/\s+/).filter(Boolean);
+          const options = document.createDocumentFragment();
+          const placeholder = document.createElement('option');
+          placeholder.value = '';
+          placeholder.textContent = 'Choose a location';
+          options.appendChild(placeholder);
+          let count = 0;
+          locations.forEach(([name, , country, region, lat, lng], index) => {
+            if (!terms.every((term) => searchIndex[index].includes(term))) return;
+            count++;
+            if (count <= locationPage * resultLimit || count > (locationPage + 1) * resultLimit) return;
+            const option = document.createElement('option');
+            option.value = String(index);
+            option.textContent = `${name} — ${countries.get(country)}${region ? `, ${region}` : ''} (${lat}, ${lng})`;
+            options.appendChild(option);
+          });
+          el.locationSelect.replaceChildren(options);
+          const first = count ? locationPage * resultLimit + 1 : 0;
+          const last = Math.min((locationPage + 1) * resultLimit, count);
+          el.locationResults.textContent = `${count.toLocaleString()} matches; showing ${first.toLocaleString()}–${last.toLocaleString()}.`;
+          el.locationSelect.disabled = false;
+          el.locationPrevious.disabled = locationPage === 0;
+          el.locationNext.disabled = last >= count;
+        }
+        let searchTimer;
+        el.locationSearch.addEventListener('input', () => {
+          clearTimeout(searchTimer);
+          locationPage = 0;
+          el.locationSelect.disabled = true;
+          el.locationPrevious.disabled = true;
+          el.locationNext.disabled = true;
+          searchTimer = setTimeout(updateLocations, 150);
+        });
+        el.locationPrevious.addEventListener('click', () => { locationPage--; updateLocations(); });
+        el.locationNext.addEventListener('click', () => { locationPage++; updateLocations(); });
+        el.locationSelect.addEventListener('change', () => {
+          if (el.locationSelect.value === '') return;
+          const [name, , , , lat, lng] = locations[Number(el.locationSelect.value)];
+          el.inputLat.value = lat;
+          el.inputLng.value = lng;
+          state.currentCity = name;
           if (state.mode === 'google' && state.map) {
             const pos = { lat, lng };
             state.map.panTo(pos);
@@ -1516,9 +1584,19 @@
           } else {
             drawDemoGlobe();
           }
-          showToast(`Selected ${btn.dataset.city}`);
+          showToast(`Selected ${name}`);
         });
-      });
+        [el.inputLat, el.inputLng].forEach((input) => {
+          input.addEventListener('input', () => { el.locationSelect.value = ''; });
+        });
+        updateLocations();
+      } else {
+        el.locationSearch.disabled = true;
+        el.locationSelect.disabled = true;
+        el.locationPrevious.disabled = true;
+        el.locationNext.disabled = true;
+        el.locationResults.textContent = 'Location data could not be loaded. Enter coordinates or use the map instead.';
+      }
 
       el.btnStartDriving.addEventListener('click', startDriving);
       el.btnBackToMap.addEventListener('click', returnToPicker);
