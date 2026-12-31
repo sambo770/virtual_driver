@@ -43,6 +43,7 @@
     #mini-map-container {
       width: 208px;
       height: 144px;
+      margin-right: 50px;
       opacity: 0.48;
       transition: opacity 0.25s ease, width 0.25s ease, height 0.25s ease, box-shadow 0.25s ease;
     }
@@ -271,6 +272,12 @@
             <span id="intersection-alert-text">Intersection Ahead</span>
           </div>
         </div>
+        <div class="glass rounded-xl px-3.5 py-2 text-[11px] leading-relaxed text-slate-300">
+          <div class="font-semibold text-slate-100">Keys</div>
+          <div>← ↑ → queue left / straight / right</div>
+          <div>↓ reverse · Space pause / resume</div>
+          <div>x remove last · X remove first · d clear queue</div>
+        </div>
       </div>
 
       <!-- Small Semi-Transparent Mini-Map (Bottom-Right, larger & opaque on hover, clickable + zoomable) -->
@@ -292,7 +299,7 @@
         <button id="btn-ctrl-left" title="Queue Left Turn (←)" class="control-btn p-2.5 sm:px-3 rounded-xl bg-slate-800/80 hover:bg-sky-500/25 hover:text-sky-300 border border-slate-700/70 text-xs font-medium flex items-center gap-1 cursor-pointer">
           <span>←</span><span class="hidden sm:inline">Left</span>
         </button>
-        <button id="btn-ctrl-up" title="Go Straight / Cancel Turn (↑)" class="control-btn p-2.5 sm:px-3 rounded-xl bg-slate-800/80 hover:bg-emerald-500/25 hover:text-emerald-300 border border-slate-700/70 text-xs font-medium flex items-center gap-1 cursor-pointer">
+        <button id="btn-ctrl-up" title="Queue Straight (↑)" class="control-btn p-2.5 sm:px-3 rounded-xl bg-slate-800/80 hover:bg-emerald-500/25 hover:text-emerald-300 border border-slate-700/70 text-xs font-medium flex items-center gap-1 cursor-pointer">
           <span>↑</span><span class="hidden sm:inline">Straight</span>
         </button>
         <button id="btn-ctrl-down" title="Reverse Direction (↓)" class="control-btn p-2.5 sm:px-3 rounded-xl bg-slate-800/80 hover:bg-rose-500/25 hover:text-rose-300 border border-slate-700/70 text-xs font-medium flex items-center gap-1 cursor-pointer">
@@ -336,6 +343,10 @@
       </div>
 
       <div class="flex items-center gap-4 text-xs">
+        <div class="min-w-0">
+          <div class="text-[10px] uppercase tracking-wider text-slate-400">Queue (next first)</div>
+          <div id="queue-display" class="font-mono-tech text-sky-300 whitespace-nowrap overflow-x-auto max-w-[160px] sm:max-w-[240px]" aria-live="polite">—</div>
+        </div>
         <div class="hidden md:block text-right">
           <div class="text-[10px] uppercase tracking-wider text-slate-400">Coordinates</div>
           <div id="coords-display" class="font-mono-tech text-slate-300">0.0000, 0.0000</div>
@@ -383,7 +394,7 @@
         currentLat: 43.6532,
         currentLng: -79.3832,
         currentCity: 'Toronto',
-        queuedTurn: null, // null | 'left' | 'right' | 'straight'
+        queuedTurns: [], // 'left' | 'right' | 'straight', next intersection first
         lastStreetName: '',
         lastIntersectingText: '—',
         straightSteps: 0,
@@ -439,6 +450,7 @@
         queueIcon: document.getElementById('queue-icon'),
         queueText: document.getElementById('queue-text'),
         queueBadge: document.getElementById('queue-badge'),
+        queueDisplay: document.getElementById('queue-display'),
         intersectionAlert: document.getElementById('intersection-alert'),
         intersectionAlertText: document.getElementById('intersection-alert-text'),
         streetNameDisplay: document.getElementById('street-name-display'),
@@ -525,9 +537,9 @@
 
       function checkAutoTurn() {
         state.straightSteps += 1;
-        if (state.straightSteps >= STRAIGHT_AUTO_TURN_LIMIT && !state.queuedTurn) {
+        if (state.straightSteps >= STRAIGHT_AUTO_TURN_LIMIT && !state.queuedTurns.length) {
           const randomTurn = Math.random() < 0.5 ? 'left' : 'right';
-          state.queuedTurn = randomTurn;
+          state.queuedTurns.push(randomTurn);
           state.straightSteps = 0;
           updateQueueHUD();
           showToast(`Auto-turn queued after ${STRAIGHT_AUTO_TURN_LIMIT} straight steps: ${randomTurn === 'left' ? 'Left' : 'Right'}`);
@@ -535,7 +547,12 @@
       }
 
       function updateQueueHUD() {
-        const t = state.queuedTurn;
+        const t = state.queuedTurns[0];
+        const arrows = { left: '←', straight: '↑', right: '→' };
+        el.queueDisplay.textContent = state.queuedTurns.map((turn) => arrows[turn]).join(' ') || '—';
+        el.queueDisplay.setAttribute('aria-label', state.queuedTurns.length
+          ? `Queue, next first: ${state.queuedTurns.join(', ')}`
+          : 'Queue empty');
         if (t === 'left') {
           el.queueIcon.textContent = '↰';
           el.queueText.textContent = 'Queued: Turn Left';
@@ -544,11 +561,32 @@
           el.queueIcon.textContent = '↱';
           el.queueText.textContent = 'Queued: Turn Right';
           el.queueText.className = 'text-xs font-semibold text-sky-300';
+        } else if (t === 'straight') {
+          el.queueIcon.textContent = '↑';
+          el.queueText.textContent = 'Queued: Go Straight';
+          el.queueText.className = 'text-xs font-semibold text-sky-300';
         } else {
           el.queueIcon.textContent = '↑';
           el.queueText.textContent = 'Continue Straight';
           el.queueText.className = 'text-xs font-semibold text-emerald-300';
         }
+      }
+
+      function takeQueuedTurn() {
+        const turn = state.queuedTurns.shift();
+        if (turn) updateQueueHUD();
+        return turn;
+      }
+
+      function queueDeadEndTurn() {
+        if (state.queuedTurns.length) {
+          showToast('Dead-end: Reversing; queue retained');
+          return;
+        }
+        const turn = Math.random() < 0.5 ? 'left' : 'right';
+        state.queuedTurns.push(turn);
+        updateQueueHUD();
+        showToast(`Dead-end: Reversing & queuing ${turn === 'left' ? 'Left' : 'Right'} turn`);
       }
 
       function setDriveStatus(paused) {
@@ -1030,18 +1068,11 @@
           }
         }
 
-        if (state.queuedTurn === 'left' && c.left) {
-          chosen = c.left;
-          state.queuedTurn = null;
+        const turn = c.isIntersection ? takeQueuedTurn() : undefined;
+        if (turn && c[turn]) {
+          chosen = c[turn];
           state.straightSteps = 0;
-          updateQueueHUD();
-          showToast('Turning Left');
-        } else if (state.queuedTurn === 'right' && c.right) {
-          chosen = c.right;
-          state.queuedTurn = null;
-          state.straightSteps = 0;
-          updateQueueHUD();
-          showToast('Turning Right');
+          showToast(turn === 'straight' ? 'Continuing Straight' : `Turning ${turn === 'left' ? 'Left' : 'Right'}`);
         } else if (c.straight) {
           chosen = c.straight;
           checkAutoTurn();
@@ -1049,19 +1080,17 @@
           const opts = [c.left, c.right].filter(Boolean);
           chosen = opts[Math.floor(Math.random() * opts.length)];
           state.straightSteps = 0;
-          showToast('T-Intersection: Random turn');
+          if (!turn) showToast('T-Intersection: Random turn');
         } else if (c.left || c.right) {
           chosen = c.left || c.right;
           state.straightSteps = 0;
         } else {
           // Dead-end: reverse and queue a random turn for the next intersection
           chosen = c.rear || links[0];
-          const randomTurn = Math.random() < 0.5 ? 'left' : 'right';
-          state.queuedTurn = randomTurn;
           state.straightSteps = 0;
-          updateQueueHUD();
-          showToast(`Dead-end: Reversing & queuing ${randomTurn === 'left' ? 'Left' : 'Right'} turn`);
+          queueDeadEndTurn();
         }
+        if (turn && !c[turn]) showToast(`Queued ${turn} unavailable; taking another road`);
 
         if (chosen) {
           state.pano.setPov({ heading: chosen.heading, pitch: 0 });
@@ -1148,30 +1177,26 @@
         const d = state.demo;
         const isT = ((d.gx + d.gy) % 5 === 0);
         const isDeadEnd = (((d.gx * 7 + d.gy * 13) % 19 === 0) && (d.gx !== 0 || d.gy !== 0));
-        if (state.queuedTurn === 'left') {
-          d.dir = (d.dir + 3) % 4;
-          state.queuedTurn = null;
-          state.straightSteps = 0;
-          updateQueueHUD();
-          showToast('Turned Left');
-        } else if (state.queuedTurn === 'right') {
-          d.dir = (d.dir + 1) % 4;
-          state.queuedTurn = null;
-          state.straightSteps = 0;
-          updateQueueHUD();
-          showToast('Turned Right');
-        } else if (isDeadEnd) {
+        const turn = isDeadEnd ? undefined : takeQueuedTurn();
+        if (isDeadEnd) {
           d.dir = (d.dir + 2) % 4;
-          const randomTurn = Math.random() < 0.5 ? 'left' : 'right';
-          state.queuedTurn = randomTurn;
           state.straightSteps = 0;
-          updateQueueHUD();
-          showToast(`Dead-end: Reversing & queuing ${randomTurn === 'left' ? 'Left' : 'Right'} turn`);
+          queueDeadEndTurn();
+        } else if (turn === 'left') {
+          d.dir = (d.dir + 3) % 4;
+          state.straightSteps = 0;
+          showToast('Turned Left');
+        } else if (turn === 'right') {
+          d.dir = (d.dir + 1) % 4;
+          state.straightSteps = 0;
+          showToast('Turned Right');
         } else if (isT) {
-          const turn = Math.random() < 0.5 ? 3 : 1;
-          d.dir = (d.dir + turn) % 4;
+          const randomTurn = Math.random() < 0.5 ? 3 : 1;
+          d.dir = (d.dir + randomTurn) % 4;
           state.straightSteps = 0;
-          showToast(`T-Intersection: Auto-turned ${turn === 3 ? 'Left' : 'Right'}`);
+          showToast(turn === 'straight'
+            ? 'Queued straight unavailable; taking another road'
+            : `T-Intersection: Auto-turned ${randomTurn === 3 ? 'Left' : 'Right'}`);
         } else {
           checkAutoTurn();
         }
@@ -1403,7 +1428,7 @@
         el.pickerView.classList.add('hidden');
         el.driveView.classList.remove('hidden');
         el.driveView.classList.add('flex');
-        state.queuedTurn = null;
+        state.queuedTurns = [];
         state.straightSteps = 0;
         lookAheadToken++;
         updateQueueHUD();
@@ -1434,11 +1459,9 @@
 
       function queueTurn(turn) {
         if (!state.isDriving) return;
-        state.queuedTurn = turn === 'straight' ? null : turn;
+        state.queuedTurns.push(turn);
         updateQueueHUD();
-        if (turn === 'left') showToast('Queued: Turn Left at next intersection');
-        else if (turn === 'right') showToast('Queued: Turn Right at next intersection');
-        else showToast('Turn cleared: Continuing Straight');
+        showToast(`Queued: ${turn}`);
       }
 
       function reverseDirection() {
@@ -1612,6 +1635,7 @@
 
       window.addEventListener('keydown', (e) => {
         if (!state.isDriving) return;
+        if (e.target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
         if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', ' '].includes(e.key)) {
           e.preventDefault();
         }
@@ -1620,6 +1644,12 @@
         else if (e.key === 'ArrowUp') queueTurn('straight');
         else if (e.key === 'ArrowDown') reverseDirection();
         else if (e.key === ' ') setDriveStatus(!state.isPaused);
+        else if (e.key === 'x' || e.key === 'X' || e.key === 'd') {
+          if (e.key === 'x') state.queuedTurns.pop();
+          else if (e.key === 'X') state.queuedTurns.shift();
+          else state.queuedTurns.length = 0;
+          updateQueueHUD();
+        }
       });
 
       window.addEventListener('resize', () => {
