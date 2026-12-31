@@ -33,6 +33,17 @@ change speed, turn, reverse, and inspect the map or minimap. The Street View
 mode depends on Google Maps services and may be subject to Google's API
 availability, billing, and usage restrictions.
 
+## Keyboard controls
+
+- **← / ↑ / →:** Queue left, straight, or right for successive intersections.
+- **↓:** Reverse direction. **Space:** Pause or resume.
+- **x:** Remove the last queued direction. **X:** Remove the first.
+- **d:** Clear the queue.
+
+The queue is shown next to the intersection information, with the next direction
+first. An unavailable direction is removed at the intersection and the driver
+takes another available road. Dead ends retain the queue while reversing.
+
 ## Location data
 
 The bundled location list is derived from [GeoNames](https://www.geonames.org/)
